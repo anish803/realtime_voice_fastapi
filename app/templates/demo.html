@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Realtime Voice FastAPI Demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #071826;
+      --surface: rgba(24, 39, 65, 0.95);
+      --surface-strong: rgba(17, 34, 60, 0.95);
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #e8f1fb;
+      --muted: #94a7c1;
+      --accent: #60e1d8;
+      --accent-2: #7c9cff;
+      --danger: #ff8a8a;
+      --shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: radial-gradient(circle at top, rgba(96, 234, 216, 0.12), transparent 30%), linear-gradient(180deg, #05111d 0%, #071826 100%); color: var(--text); font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { padding: 32px; }
+    .container { max-width: 1160px; margin: 0 auto; }
+    h1 { margin: 0 0 8px; font-size: clamp(2rem, 2.4vw, 2.8rem); letter-spacing: -0.04em; }
+    .subtitle { color: var(--muted); max-width: 780px; line-height: 1.6; margin-bottom: 24px; }
+    label { display: block; font-size: 0.9rem; font-weight: 600; margin-top: 18px; color: var(--muted); }
+    input, textarea { width: 100%; padding: 14px 16px; margin-top: 8px; border-radius: 16px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04); color: var(--text); outline: none; transition: border-color 0.2s ease, transform 0.2s ease; }
+    input:focus, textarea:focus { border-color: rgba(96, 234, 216, 0.6); transform: translateY(-1px); }
+    textarea { resize: vertical; min-height: 110px; }
+    button { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #071826; font-weight: 700; border: none; border-radius: 14px; padding: 12px 16px; cursor: pointer; transition: transform 0.2s ease, opacity 0.2s ease; }
+    button:hover:not(:disabled) { transform: translateY(-1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.ghost { background: rgba(255, 255, 255, 0.06); color: var(--text); border: 1px solid var(--border); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 24px; padding: 26px; box-shadow: var(--shadow); }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr); gap: 22px; }
+    .top-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px; align-items: flex-end; margin-bottom: 12px; }
+    .status-pill { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 999px; background: rgba(255,255,255,0.05); color: var(--text); font-weight: 600; }
+    .status-pill.ok { color: #8efdcb; }
+    .status-pill.bad { color: #ff9fa0; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .section-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    .transcript-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+    .turn { max-width: 90%; padding: 16px 18px; border-radius: 20px; line-height: 1.6; word-break: break-word; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.03); }
+    .turn.user { align-self: flex-end; background: linear-gradient(180deg, rgba(96, 165, 250, 0.12), rgba(255, 255, 255, 0.02)); border-color: rgba(96, 165, 250, 0.18); }
+    .turn.assistant { align-self: flex-start; background: linear-gradient(180deg, rgba(94, 234, 212, 0.12), rgba(255, 255, 255, 0.02)); border-color: rgba(94, 234, 212, 0.18); }
+    .role { display: block; font-size: 0.92rem; color: var(--accent); margin-bottom: 6px; }
+    .log-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+    .log-header h2 { margin: 0; font-size: 1.15rem; }
+    pre { background: rgba(0, 0, 0, 0.22); border-radius: 16px; padding: 18px; min-height: 240px; max-height: 380px; overflow: auto; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
+    @media(max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="top-row">
+      <div>
+        <h1>Realtime Voice Demo</h1>
+        <p class="subtitle">Authenticate with the backend, start a voice session, and watch realtime transcripts and logs in a polished interface.</p>
+      </div>
+      <div class="status-pill ok" id="status">idle</div>
+    </div>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Authenticate</h2>
+        <label>Username</label>
+        <input id="username" value="demo" autocomplete="username" />
+        <label>Password</label>
+        <input id="password" type="password" value="demo-pass-123" autocomplete="current-password" />
+        <div class="section-actions">
+          <button id="loginBtn">Get token</button>
+          <button id="copyToken" class="ghost" disabled>Copy token</button>
+          <button id="clearToken" class="ghost" disabled>Clear</button>
+        </div>
+        <label>JWT access token</label>
+        <textarea id="token" rows="5" readonly></textarea>
+      </section>
+
+      <section class="card">
+        <h2>Voice session</h2>
+        <label>Instructions</label>
+        <textarea id="instructions" rows="4">You are a concise, helpful realtime voice assistant. Answer clearly and briefly.</textarea>
+        <div class="section-actions">
+          <button id="startBtn" disabled>Start session</button>
+          <button id="interruptBtn" class="ghost" disabled>Interrupt</button>
+          <button id="endBtn" class="ghost" disabled>End</button>
+        </div>
+        <p style="margin-top:14px;color:var(--muted);font-size:0.95rem">Tip: connect and then speak into your microphone. Assistant audio will play automatically.</p>
+      </section>
+    </div>
+
+    <section class="card" style="margin-top:22px;">
+      <div class="log-header">
+        <h2>Transcript</h2>
+        <div class="controls">
+          <button id="downloadTranscripts" class="ghost">Download</button>
+          <button id="clearTranscripts" class="ghost">Clear</button>
+        </div>
+      </div>
+      <div id="transcripts" class="transcript-list"></div>
+    </section>
+
+    <section class="card" style="margin-top:22px;">
+      <div class="log-header">
+        <h2>Event log</h2>
+        <button id="clearLog" class="ghost">Clear log</button>
+      </div>
+      <pre id="log"></pre>
+    </section>
+  </div>
+
+<script>
+let jwtToken = null;
+let activeSessionId = null;
+let peerConnection = null;
+let dataChannel = null;
+let localStream = null;
+
+const loginBtn = document.getElementById("loginBtn");
+const copyTokenBtn = document.getElementById("copyToken");
+const clearTokenBtn = document.getElementById("clearToken");
+const startBtn = document.getElementById("startBtn");
+const interruptBtn = document.getElementById("interruptBtn");
+const endBtn = document.getElementById("endBtn");
+const downloadTranscriptsBtn = document.getElementById("downloadTranscripts");
+const clearTranscriptsBtn = document.getElementById("clearTranscripts");
+const clearLogBtn = document.getElementById("clearLog");
+const tokenBox = document.getElementById("token");
+const statusText = document.getElementById("status");
+const logBox = document.getElementById("log");
+const transcripts = document.getElementById("transcripts");
+
+function log(message, data = null) {
+  const time = new Date().toLocaleTimeString();
+  logBox.textContent += `[${time}] ${message}`;
+  if (data !== null) logBox.textContent += " " + JSON.stringify(data, null, 2);
+  logBox.textContent += "\n";
+  logBox.scrollTop = logBox.scrollHeight;
+}
+
+function setStatus(message, ok = true) {
+  statusText.textContent = message;
+  statusText.className = `status-pill ${ok ? "ok" : "bad"}`;
+}
+
+function addTranscript(role, text) {
+  const div = document.createElement("div");
+  div.className = `turn ${role.toLowerCase()}`;
+  div.innerHTML = `<span class="role">${escapeHtml(role)}</span>${escapeHtml(text)}`;
+  transcripts.appendChild(div);
+  transcripts.scrollTop = transcripts.scrollHeight;
+}
+
+function escapeHtml(value) {
+  return value.replace(/[&<>'"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","'":"&#39;","\"":"&quot;"}[c]));
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = options.headers || {};
+  if (jwtToken) headers["Authorization"] = `Bearer ${jwtToken}`;
+  if (options.body && !(options.body instanceof FormData) && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch(url, {...options, headers});
+  const text = await response.text();
+  let data;
+  try { data = text ? JSON.parse(text) : {}; } catch { data = text; }
+  if (!response.ok) {
+    throw new Error(`${response.status}: ${JSON.stringify(data)}`);
+  }
+  return data;
+}
+
+loginBtn.addEventListener("click", async () => {
+  try {
+    const form = new URLSearchParams();
+    form.set("username", document.getElementById("username").value);
+    form.set("password", document.getElementById("password").value);
+
+    const response = await fetch("/api/auth/token", {
+      method: "POST",
+      headers: {"Content-Type": "application/x-www-form-urlencoded"},
+      body: form,
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(`${response.status}: ${JSON.stringify(data)}`);
+    jwtToken = data.access_token;
+    tokenBox.value = jwtToken;
+    copyTokenBtn.disabled = false;
+    clearTokenBtn.disabled = false;
+    startBtn.disabled = false;
+    setStatus("Authenticated", true);
+    log("Authenticated with FastAPI JWT token.");
+  } catch (error) {
+    setStatus("Authentication failed", false);
+    log("Authentication failed", {error: error.message});
+  }
+});
+
+copyTokenBtn.addEventListener("click", async () => {
+  if (!tokenBox.value) return;
+  try {
+    await navigator.clipboard.writeText(tokenBox.value);
+    log("JWT token copied to clipboard.");
+  } catch (error) {
+    log("Copy to clipboard failed", {error: error.message});
+  }
+});
+
+clearTokenBtn.addEventListener("click", () => {
+  tokenBox.value = "";
+  jwtToken = null;
+  startBtn.disabled = true;
+  copyTokenBtn.disabled = true;
+  clearTokenBtn.disabled = true;
+  setStatus("idle", true);
+  log("JWT token cleared.");
+});
+
+startBtn.addEventListener("click", async () => {
+  try {
+    setStatus("creating OpenAI Realtime client secret...");
+    const session = await apiFetch("/api/realtime/sessions", {
+      method: "POST",
+      body: JSON.stringify({
+        connection_mode: "webrtc",
+        language: "en",
+        instructions: document.getElementById("instructions").value,
+      }),
+    });
+    activeSessionId = session.session_id;
+    log("Short-lived Realtime client secret created", {
+      session_id: session.session_id,
+      expires_at: session.expires_at,
+      client_secret_expires_at: session.client_secret.expires_at,
+    });
+
+    await connectWebRTC(session.client_secret.value);
+    startBtn.disabled = true;
+    interruptBtn.disabled = false;
+    endBtn.disabled = false;
+    setStatus("connected. Speak into your microphone.");
+  } catch (error) {
+    setStatus("voice session failed", false);
+    log("Voice session failed", {error: error.message});
+    await cleanupPeerConnection(false);
+  }
+});
+
+async function connectWebRTC(ephemeralKey) {
+  peerConnection = new RTCPeerConnection();
+
+  const audio = document.createElement("audio");
+  audio.autoplay = true;
+  peerConnection.ontrack = (event) => {
+    audio.srcObject = event.streams[0];
+    log("Assistant audio track received.");
+  };
+
+  localStream = await navigator.mediaDevices.getUserMedia({audio: true});
+  localStream.getTracks().forEach((track) => peerConnection.addTrack(track, localStream));
+
+  dataChannel = peerConnection.createDataChannel("oai-events");
+  dataChannel.addEventListener("open", () => log("Realtime data channel opened."));
+  dataChannel.addEventListener("close", () => log("Realtime data channel closed."));
+  dataChannel.addEventListener("message", handleRealtimeEvent);
+
+  const offer = await peerConnection.createOffer();
+  await peerConnection.setLocalDescription(offer);
+
+  const sdpResponse = await fetch("https://api.openai.com/v1/realtime/calls", {
+    method: "POST",
+    body: offer.sdp,
+    headers: {
+      "Authorization": `Bearer ${ephemeralKey}`,
+      "Content-Type": "application/sdp",
+    },
+  });
+
+  const sdpText = await sdpResponse.text();
+  if (!sdpResponse.ok) {
+    log("OpenAI SDP exchange failed", {status: sdpResponse.status, text: sdpText});
+    throw new Error(`OpenAI SDP exchange failed: ${sdpResponse.status}`);
+  }
+
+  await peerConnection.setRemoteDescription({type: "answer", sdp: sdpText});
+  log("WebRTC SDP exchange completed.");
+}
+
+async function handleRealtimeEvent(event) {
+  let data;
+  try { data = JSON.parse(event.data); } catch { return; }
+
+  if (data.type === "conversation.item.input_audio_transcription.completed") {
+    const text = data.transcript || "";
+    if (text.trim()) {
+      addTranscript("User", text);
+      await saveTranscript("user", text, data.type, data.item_id, null);
+    }
+  }
+
+  if (data.type === "response.output_audio_transcript.done") {
+    const text = data.transcript || data.text || "";
+    if (text.trim()) {
+      addTranscript("Assistant", text);
+      await saveTranscript("assistant", text, data.type, data.item_id, data.response_id);
+    }
+  }
+
+  if (["error", "response.done", "rate_limits.updated"].includes(data.type)) {
+    log("Realtime event", data);
+  }
+}
+
+async function saveTranscript(role, text, eventType, itemId, responseId) {
+  if (!activeSessionId) return;
+  try {
+    await apiFetch(`/api/realtime/sessions/${activeSessionId}/transcripts`, {
+      method: "POST",
+      body: JSON.stringify({
+        role,
+        text,
+        event_type: eventType,
+        item_id: itemId,
+        response_id: responseId,
+        is_final: true,
+      }),
+    });
+  } catch (error) {
+    log("Saving transcript failed", {error: error.message});
+  }
+}
+
+downloadTranscriptsBtn.addEventListener("click", () => {
+  const transcriptElements = Array.from(transcripts.querySelectorAll('.turn'));
+  if (!transcriptElements.length) return;
+  const content = transcriptElements.map((node) => node.textContent.trim()).join("\n\n");
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'transcripts.txt';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+  log('Transcript download started.');
+});
+
+clearTranscriptsBtn.addEventListener("click", () => {
+  transcripts.innerHTML = '';
+  log('Transcript view cleared.');
+});
+
+clearLogBtn.addEventListener("click", () => {
+  logBox.textContent = '';
+});
+
+interruptBtn.addEventListener("click", async () => {
+  try {
+    if (dataChannel && dataChannel.readyState === "open") {
+      dataChannel.send(JSON.stringify({type: "response.cancel"}));
+      log("Sent response.cancel to interrupt assistant.");
+    }
+    if (activeSessionId) {
+      await apiFetch(`/api/realtime/sessions/${activeSessionId}/interruptions`, {
+        method: "POST",
+        body: JSON.stringify({reason: "manual_button"}),
+      });
+      log("Interruption recorded in FastAPI.");
+    }
+  } catch (error) {
+    log("Interruption failed", {error: error.message});
+  }
+});
+
+endBtn.addEventListener("click", async () => {
+  try {
+    if (activeSessionId) {
+      await apiFetch(`/api/realtime/sessions/${activeSessionId}/end`, {method: "POST"});
+      log("Session ended in FastAPI.");
+    }
+  } catch (error) {
+    log("Ending session failed", {error: error.message});
+  } finally {
+    await cleanupPeerConnection(true);
+  }
+});
+
+async function cleanupPeerConnection(resetSession) {
+  if (localStream) {
+    localStream.getTracks().forEach((track) => track.stop());
+    localStream = null;
+  }
+  if (dataChannel) {
+    try { dataChannel.close(); } catch {}
+    dataChannel = null;
+  }
+  if (peerConnection) {
+    try { peerConnection.close(); } catch {}
+    peerConnection = null;
+  }
+  if (resetSession) activeSessionId = null;
+  startBtn.disabled = !jwtToken;
+  interruptBtn.disabled = true;
+  endBtn.disabled = true;
+  setStatus(jwtToken ? "Authenticated" : "Idle", true);
+}
+</script>
+</body>
+</html>

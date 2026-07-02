@@ -1,0 +1,20 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m pytest
+        env:
+          JWT_SECRET_KEY: test-secret-key-that-is-long-enough
+          OPENAI_API_KEY: sk-test-key
+          DATABASE_URL: sqlite:///./test_realtime_voice.db
